@@ -124,17 +124,22 @@ private fun CassetteBody(scope: SkinScope) {
                 Deck(scope, s)
                 Spacer(Modifier.height((16 * s).dp))
                 Transport(scope, s)
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    scope.lyricsPill?.let { pill -> pill() }
-                }
+                Spacer(Modifier.weight(1f))
 
                 Grade(s, modifier = Modifier.align(Alignment.End))
                 Spacer(Modifier.height((6 * s).dp))
                 Holes(s)
             }
+        }
+        // The reels and transport can use all the vertical slack on a short screen.
+        // Keep the lyrics control beside the transport with its own tap target.
+        scope.lyricsPill?.let { pill ->
+            Box(
+                modifier = Modifier.align(Alignment.BottomStart)
+                    .padding(start = (18 * s).dp, bottom = (32 * s).dp)
+                    .width(maxWidth * 0.25f),
+                contentAlignment = Alignment.Center,
+            ) { pill() }
         }
     }
 }
