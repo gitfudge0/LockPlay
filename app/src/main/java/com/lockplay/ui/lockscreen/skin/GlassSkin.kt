@@ -88,7 +88,9 @@ fun GlassSkin(scope: SkinScope) {
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .background(Color.Black.copy(alpha = 0.82f), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
             )
 
             // Thin 3dp scrubber line at the photo's bottom edge

@@ -235,7 +235,7 @@ private fun CardBarMeter(scope: SkinScope, ink: Color) {
     // (not Compose state) — a keyless remember would keep dividing by the old track's length.
     val fraction by remember(scope) { derivedStateOf { scope.progressFraction() } }
     val duration = scope.durationMs
-    val faintColor = ink.copy(alpha = 0.15f)
+    val faintColor = ink.copy(alpha = 0.38f)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         // Bar strip — tappable to seek, but only when the duration is known (live streams report 0).

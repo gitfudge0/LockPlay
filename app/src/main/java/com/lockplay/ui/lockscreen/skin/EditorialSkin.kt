@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,6 +82,11 @@ fun EditorialSkin(scope: SkinScope) {
                 .align(Alignment.BottomCenter)
                 .offset(y = 150.dp * s)
                 .size(320.dp * s),
+        )
+
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(32.dp * s)
+                .background(Brush.verticalGradient(listOf(paper.copy(alpha = 0f), paper))),
         )
 
         Column(
