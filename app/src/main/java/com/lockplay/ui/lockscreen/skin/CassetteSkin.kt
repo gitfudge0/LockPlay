@@ -34,14 +34,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lockplay.R
-
-private val TapeLabelFont = FontFamily(Font(R.font.kalam_regular))
 
 @Composable
 fun CassetteSkin(scope: SkinScope) {
@@ -97,7 +94,7 @@ private fun CassetteBody(scope: SkinScope) {
                 Text(
                     scope.title,
                     color = Color.Black,
-                    fontFamily = TapeLabelFont,
+                    fontFamily = FontFamily.SansSerif,
                     fontSize = (31 * scale).sp,
                     lineHeight = (33 * scale).sp,
                     maxLines = 1,
@@ -106,7 +103,7 @@ private fun CassetteBody(scope: SkinScope) {
                 Text(
                     scope.artist,
                     color = Color.DarkGray,
-                    fontFamily = TapeLabelFont,
+                    fontFamily = FontFamily.SansSerif,
                     fontSize = (19 * scale).sp,
                     lineHeight = (22 * scale).sp,
                     maxLines = 1,
