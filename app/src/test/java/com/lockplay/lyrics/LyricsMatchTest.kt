@@ -4,8 +4,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.math.BigInteger
+import kotlin.random.Random
 
 class LyricsMatchTest {
+
+    @Test
+    fun `duration matching agrees with unbounded arithmetic`() {
+        val random = Random(2000)
+        repeat(4096) {
+            val ms = random.nextLong(1, Long.MAX_VALUE)
+            val seconds = when (it % 3) {
+                0 -> ms / 1000 + random.nextLong(-3, 4)
+                1 -> (1L shl 61) + ms / 1000
+                else -> random.nextLong()
+            }
+            val difference = ms.toBigInteger() - seconds.toBigInteger() * BigInteger.valueOf(1000)
+            assertEquals(difference.abs() <= BigInteger.valueOf(2000), isAcceptableMatch(ms, seconds))
+        }
+    }
 
     @Test
     fun `normalize lowercases trims collapses whitespace and strips noise qualifiers`() {

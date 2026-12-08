@@ -187,19 +187,7 @@ object LocalLyricsSource {
     }
 
     private fun embedded(context: Context, row: AudioRow): Lyrics? {
-        val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, row.id)
-        val text = try {
-            context.contentResolver.openInputStream(uri)?.use { embeddedLyrics(it, row.displayName) }
-        } catch (e: SecurityException) {
-            Log.w(TAG, "embedded lyrics read denied", e)
-            null
-        } catch (e: FileNotFoundException) {
-            Log.w(TAG, "embedded lyrics source missing", e)
-            null
-        } catch (e: IOException) {
-            Log.w(TAG, "embedded lyrics read failed", e)
-            null
-        }
+        val text = readTags(context, row)?.lyrics
         if (text.isNullOrBlank()) return null
         return lyricsFromText(text).takeIf { it != Lyrics.EMPTY }
     }

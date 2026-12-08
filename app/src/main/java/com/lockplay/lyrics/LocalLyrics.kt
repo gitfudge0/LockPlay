@@ -101,7 +101,7 @@ private fun id3Tags(input: InputStream): EmbeddedTags {
     while (pos + Id3HeaderSize <= body.size) {
         if (body[pos].toInt() == 0) break
         val frameSize = if (major == 4) syncsafe(body, pos + 4) else bigEndian(body, pos + 4)
-        if (frameSize <= 0 || pos + Id3HeaderSize + frameSize > body.size) break
+        if (frameSize <= 0 || frameSize > body.size - pos - Id3HeaderSize) break
         val id = String(body, pos, 4, Charsets.ISO_8859_1)
         val unsyncedFrame = major == 4 && body[pos + 9].toInt() and 0x02 != 0
         val start = pos + Id3HeaderSize
@@ -167,13 +167,7 @@ private fun usltText(body: ByteArray, start: Int, frameSize: Int): String {
         }
     }
     if (cursor > end) return ""
-    val charset = when (encoding) {
-        0 -> Charsets.ISO_8859_1
-        1 -> Charsets.UTF_16
-        2 -> Charsets.UTF_16BE
-        3 -> Charsets.UTF_8
-        else -> return ""
-    }
+    val charset = id3Charset(encoding) ?: return ""
     return String(body, cursor, end - cursor, charset)
 }
 
@@ -193,6 +187,23 @@ private fun flacTags(input: InputStream): EmbeddedTags {
         val length = ((header[1].toInt() and 0xFF) shl 16) or
             ((header[2].toInt() and 0xFF) shl 8) or (header[3].toInt() and 0xFF)
         if (length > MaxMetadataBytes) return tags.copy(durationMs = durationMs)
+        if (type != StreamInfoBlockType && type != VorbisCommentBlockType) {
+            var remaining = length.toLong()
+            var scratch: ByteArray? = null
+            while (remaining > 0) {
+                val skipped = input.skip(remaining)
+                if (skipped > 0) {
+                    remaining -= skipped
+                } else {
+                    if (scratch == null) scratch = ByteArray(minOf(remaining, 8192L).toInt())
+                    val count = input.read(scratch, 0, minOf(remaining, scratch.size.toLong()).toInt())
+                    if (count <= 0) return tags.copy(durationMs = durationMs)
+                    remaining -= count
+                }
+            }
+            if (last) return tags.copy(durationMs = durationMs)
+            continue
+        }
         val block = readFully(input, length) ?: return tags.copy(durationMs = durationMs)
         if (type == StreamInfoBlockType) durationMs = streamInfoDurationMs(block)
         if (type == VorbisCommentBlockType) tags = vorbisTags(block)

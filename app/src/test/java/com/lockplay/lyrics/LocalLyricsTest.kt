@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import kotlin.random.Random
 
 class LocalLyricsTest {
 
@@ -194,6 +195,36 @@ class LocalLyricsTest {
     fun `an unsupported extension yields empty tags`() {
         val flac = flacFile(listOf("TITLE=hidden"))
         assertEquals(EmbeddedTags.EMPTY, embeddedTags(ByteArrayInputStream(flac), "Song.m4a"))
+    }
+
+    @Test
+    fun `embedded identity and lyrics survive arbitrary ignored FLAC blocks`() {
+        val random = Random(402)
+        repeat(256) {
+            val title = "Title " + random.nextLong()
+            val artist = "Artist " + random.nextLong()
+            val lyrics = "Lyrics " + random.nextLong()
+            val comments = listOf("TITLE=$title", "ARTIST=$artist", "LYRICS=$lyrics").shuffled(random)
+            val ignored = metadataBlock(random.nextInt(5, 127), false, random.nextBytes(random.nextInt(256)))
+            val file = "fLaC".toByteArray() + ignored + metadataBlock(4, true, vorbisComment(comments))
+            val stream = object : ByteArrayInputStream(file) {
+                override fun skip(n: Long): Long = if (it % 2 == 0) 0L else super.skip(minOf(n, 3L))
+            }
+            assertEquals(EmbeddedTags(title, artist, 0L, lyrics), embeddedTags(stream, "a.flac"))
+        }
+    }
+
+    @Test
+    fun `oversized ID3 frame lengths preserve only previously decoded fields`() {
+        val random = Random(303)
+        repeat(256) {
+            val title = "Song " + random.nextLong()
+            val valid = frame(3, "TIT2", byteArrayOf(3) + title.toByteArray())
+            val invalid = frame(3, "TPE1", byteArrayOf(3, 65))
+            writeBigEndian(invalid, 4, Int.MAX_VALUE - random.nextInt(valid.size))
+            val tag = id3Tag(3, listOf(valid, invalid))
+            assertEquals(EmbeddedTags(title, "", 0L, ""), embeddedTags(tag.inputStream(), "a.mp3"))
+        }
     }
 
     private fun id3Tag(major: Int, frames: List<ByteArray>, unsync: Boolean = false): ByteArray {

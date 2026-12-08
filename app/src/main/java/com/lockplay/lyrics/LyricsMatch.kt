@@ -57,7 +57,11 @@ fun isAcceptableMatch(requestedDurationMs: Long, resultDurationSec: Long): Boole
     // No duration reported by the player is common; skipping the check accepts the result rather
     // than rejecting it, because failing here would disable lyrics for those players entirely.
     if (requestedDurationMs <= 0L) return true
-    return abs(requestedDurationMs - resultDurationSec * 1_000L) <= MatchToleranceMs
+    val wholeSeconds = requestedDurationMs / 1_000L
+    val window = MatchToleranceMs / 1_000L
+    if (resultDurationSec !in (wholeSeconds - window)..(wholeSeconds + window)) return false
+    val differenceMs = (wholeSeconds - resultDurationSec) * 1_000L + requestedDurationMs % 1_000L
+    return abs(differenceMs) <= MatchToleranceMs
 }
 
 /**
