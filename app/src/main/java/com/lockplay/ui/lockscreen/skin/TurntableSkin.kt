@@ -228,7 +228,7 @@ private fun VinylDisc(scope: SkinScope) {
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+        modifier = Modifier.fillMaxWidth().aspectRatio(1f).then(scope.artworkBounds),
     ) {
         // Disc drawn on canvas so it rotates as one unit
         Canvas(modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = spin() }) {

@@ -173,7 +173,7 @@ private fun Label(scope: SkinScope, s: Float, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = (16 * s).dp, top = (32 * s).dp)
-                .size((30 * s).dp),
+                .size((30 * s).dp).then(scope.artworkBounds),
         )
 
         // Handwritten track title + artist

@@ -2,6 +2,7 @@ package com.lockplay.ui.lockscreen.skin
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Modifier
 import com.lockplay.model.NowPlaying
 
 /**
@@ -32,6 +33,7 @@ class SkinScope(
      * are off. The skin only chooses where it sits, so "skins never read tokens" still holds.
      */
     val lyricsPill: (@Composable () -> Unit)? = null,
+    val artworkBounds: Modifier = Modifier,
 ) {
     val title: String get() = state.title.ifEmpty { "Unknown title" }
     val artist: String get() = state.artist.ifEmpty { "Unknown artist" }
