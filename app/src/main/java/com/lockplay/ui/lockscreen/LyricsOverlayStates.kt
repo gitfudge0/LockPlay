@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,10 +47,10 @@ internal fun PlainLyrics(plainText: String) {
 
 /** Deliberately quiet: a spinner on a lockscreen reads as an error, and the wait is usually short. */
 @Composable
-internal fun LoadingLyrics() {
+internal fun LoadingLyrics(message: String = "Looking for lyrics") {
     CenteredState {
         Text(
-            text = "Looking for lyrics",
+            text = message,
             style = AppTheme.typography.label,
             color = AppTheme.colors.textTertiary,
             textAlign = TextAlign.Center,
@@ -71,10 +72,11 @@ internal fun NotFoundLyrics() {
 
 /** Distinct from [NotFoundLyrics] on purpose: this one fixes itself, so the copy says so. */
 @Composable
-internal fun OfflineLyrics() {
+internal fun OfflineLyrics(onRetry: () -> Unit) {
     CenteredState {
-        StateHeadline("No connection")
-        StateBody("Lyrics will load by themselves once you're back online.")
+        StateHeadline("Couldn't load lyrics")
+        StateBody("Trying again automatically while lyrics are open.")
+        TextButton(onClick = onRetry) { Text("Retry") }
     }
 }
 

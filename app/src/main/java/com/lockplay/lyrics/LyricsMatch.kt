@@ -103,12 +103,3 @@ fun shouldShowHint(enabled: Boolean, hintSeen: Boolean): Boolean = !enabled && !
 /** One-time coach mark on the lyrics pill: shown only while the feature is on, unseen, and closed. */
 fun shouldShowCoachMark(lyricsEnabled: Boolean, coachMarkSeen: Boolean, lyricsVisible: Boolean): Boolean =
     lyricsEnabled && !coachMarkSeen && !lyricsVisible
-
-/**
- * Axis lock for the lyrics flip gesture: true when the horizontal flip claims the drag, false
- * when it falls through to the vertical swipe-to-unlock.
- */
-fun shouldConsumeHorizontal(dragX: Float, dragY: Float): Boolean =
-    // A perfect diagonal resolves to vertical: unlock is the app's most important gesture, so it
-    // wins every ambiguous drag.
-    abs(dragX) > abs(dragY)

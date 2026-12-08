@@ -74,6 +74,7 @@ private fun CassetteBody(scope: SkinScope) {
             val scale = height.value / 400f
             Image(painterResource(R.drawable.cassette_shell), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
 
+            Box(Modifier.offset(width * 0.16f, height * 0.28f).size(width * 0.69f, height * 0.30f).then(scope.artworkBounds))
             val spin = rememberSpinAngle(scope.isPlaying, 3500)
             for (center in listOf(0.281f, 0.716f)) {
                 Image(

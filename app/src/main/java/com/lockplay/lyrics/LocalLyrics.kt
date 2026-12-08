@@ -173,8 +173,10 @@ private fun usltText(body: ByteArray, start: Int, frameSize: Int): String {
 
 private fun flacTags(input: InputStream): EmbeddedTags {
     val magic = readFully(input, 4) ?: return EmbeddedTags.EMPTY
-    if (magic[0] != 'f'.code.toByte() || magic[1] != 'L'.code.toByte() ||
-        magic[2] != 'a'.code.toByte() || magic[3] != 'C'.code.toByte()
+    if (magic[0] != 'f'.code.toByte() ||
+        magic[1] != 'L'.code.toByte() ||
+        magic[2] != 'a'.code.toByte() ||
+        magic[3] != 'C'.code.toByte()
     ) {
         return EmbeddedTags.EMPTY
     }

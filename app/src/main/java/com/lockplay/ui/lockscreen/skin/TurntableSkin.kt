@@ -59,6 +59,7 @@ fun TurntableSkin(scope: SkinScope) {
         fun area(left: Int, top: Int, width: Int, height: Int) =
             Modifier.offset(x * left, y * top).size(x * width, y * height)
 
+        Box(area(0, 100, 630, 815).then(scope.artworkBounds))
         Image(painterResource(R.drawable.turntable_deck), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         val spin = rememberSpinAngle(scope.isPlaying, 1800)
         Image(

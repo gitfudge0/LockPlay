@@ -46,3 +46,15 @@ data class Lyrics(
         )
     }
 }
+
+/** Exact lookup inputs, including version qualifiers and the selected local source. RAM only. */
+internal data class LyricsLookup(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val folderUri: String,
+)
+
+/** Retry transport failures while the sheet is visible, with up to a minute between attempts. */
+internal fun lyricsRetryDelayMs(attempt: Int): Long = (5_000L shl attempt.coerceIn(0, 4)).coerceAtMost(60_000L)
