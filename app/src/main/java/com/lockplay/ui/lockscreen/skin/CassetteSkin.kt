@@ -34,11 +34,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lockplay.R
+
+private val LabelTypeface = FontFamily(Font(R.font.liberation_sans))
+private val LabelInk = Color(0xFF29251E)
 
 @Composable
 fun CassetteSkin(scope: SkinScope) {
@@ -85,6 +89,15 @@ private fun CassetteBody(scope: SkinScope) {
                     .width(width * 0.936f * scope.progressFraction()).height(height * 0.022f)
                     .background(Color.White.copy(alpha = 0.32f)),
             )
+            Text(
+                "ACOUSTIC CASSETTE",
+                modifier = Modifier.offset(x = width * 0.053f, y = height * 0.093f),
+                color = LabelInk,
+                fontFamily = LabelTypeface,
+                fontSize = (14.5f * scale).sp,
+                letterSpacing = 0.sp,
+                maxLines = 1,
+            )
             Column(
                 Modifier.offset(x = width * 0.28f, y = height * 0.076f)
                     .width(width * 0.44f).height(height * 0.164f),
@@ -92,18 +105,20 @@ private fun CassetteBody(scope: SkinScope) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    scope.title,
-                    color = Color.Black,
-                    fontFamily = FontFamily.SansSerif,
-                    fontSize = (31 * scale).sp,
+                    scope.title.uppercase(),
+                    color = LabelInk,
+                    fontFamily = LabelTypeface,
+                    letterSpacing = 0.sp,
+                    fontSize = (27 * scale).sp,
                     lineHeight = (33 * scale).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    scope.artist,
-                    color = Color.DarkGray,
-                    fontFamily = FontFamily.SansSerif,
+                    scope.artist.uppercase(),
+                    color = LabelInk,
+                    fontFamily = LabelTypeface,
+                    letterSpacing = 0.sp,
                     fontSize = (19 * scale).sp,
                     lineHeight = (22 * scale).sp,
                     maxLines = 1,
