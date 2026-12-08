@@ -37,7 +37,8 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun SkinLabScreen(onClose: () -> Unit = {}) {
-    var skinIndex by rememberSaveable { mutableIntStateOf(BuiltInSkins.size - 1) } // start on the last (newest) skin
+    var selectedIndex by rememberSaveable { mutableIntStateOf(BuiltInSkins.size - 1) } // start on the last (newest) skin
+    val skinIndex = selectedIndex.coerceIn(BuiltInSkins.indices)
     val skin = BuiltInSkins[skinIndex]
     val base = SampleTracks[skinIndex % SampleTracks.size]
 
@@ -73,11 +74,11 @@ fun SkinLabScreen(onClose: () -> Unit = {}) {
                 .align(Alignment.TopCenter),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                LabButton("‹") { skinIndex = (skinIndex - 1 + BuiltInSkins.size) % BuiltInSkins.size }
+                LabButton("‹") { selectedIndex = (skinIndex - 1 + BuiltInSkins.size) % BuiltInSkins.size }
                 LabButton("${skin.displayName}  ${skinIndex + 1}/${BuiltInSkins.size}") {
-                    skinIndex = (skinIndex + 1) % BuiltInSkins.size
+                    selectedIndex = (skinIndex + 1) % BuiltInSkins.size
                 }
-                LabButton("›") { skinIndex = (skinIndex + 1) % BuiltInSkins.size }
+                LabButton("›") { selectedIndex = (skinIndex + 1) % BuiltInSkins.size }
                 LabButton("✕", onClose)
             }
         }

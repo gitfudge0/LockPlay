@@ -22,7 +22,7 @@ import com.lockplay.ui.lockscreen.skin.skinById
  * (which needs media playback + notification access). Not part of the release build.
  *
  * Launch: `adb shell am start -n com.lockplay.debug/com.lockplay.ui.debug.SkinPreviewActivity -e skin <id>`
- * where <id> is a BuiltInSkins id (card, turntable, glass). Light/dark follows the device ui-mode.
+ * where <id> is a BuiltInSkins id (card, turntable, cassette). Light/dark follows the device ui-mode.
  */
 class SkinPreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -10,13 +10,16 @@ class SkinTest {
     @Test
     fun `skinById returns the matching skin`() {
         assertSame(CardSkinSpec, skinById("card"))
-        assertSame(GlassSkinSpec, skinById("glass"))
+        assertSame(TurntableSkinSpec, skinById("turntable"))
+        assertSame(CassetteSkinSpec, skinById("cassette"))
     }
 
     @Test
     fun `skinById falls back to default for unknown or null`() {
         assertSame(DefaultSkin, skinById(null))
         assertSame(DefaultSkin, skinById("nope"))
+        assertSame(DefaultSkin, skinById("glass"))
+        assertSame(DefaultSkin, skinById("editorial"))
     }
 
     @Test
@@ -35,7 +38,7 @@ class SkinTest {
     fun `all three built-in skins are portrait`() {
         assertEquals(SkinOrientation.PORTRAIT, CardSkinSpec.orientation)
         assertEquals(SkinOrientation.PORTRAIT, TurntableSkinSpec.orientation)
-        assertEquals(SkinOrientation.PORTRAIT, GlassSkinSpec.orientation)
+        assertEquals(SkinOrientation.PORTRAIT, CassetteSkinSpec.orientation)
     }
 
     @Test
@@ -43,8 +46,6 @@ class SkinTest {
         assertEquals(90f, CassetteSkinSpec.contentRotation, 0f)
         assertEquals(0f, CardSkinSpec.contentRotation, 0f)
         assertEquals(0f, TurntableSkinSpec.contentRotation, 0f)
-        assertEquals(0f, GlassSkinSpec.contentRotation, 0f)
-        assertEquals(0f, EditorialSkinSpec.contentRotation, 0f)
     }
 
     @Test

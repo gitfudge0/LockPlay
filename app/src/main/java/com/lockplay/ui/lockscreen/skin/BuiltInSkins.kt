@@ -11,8 +11,6 @@ import com.lockplay.ui.lockscreen.skin.SkinOrientation.PORTRAIT
 
 val CardSkinSpec = PlayerSkin("card", "Card", PORTRAIT) { CardSkin(it) }
 val TurntableSkinSpec = PlayerSkin("turntable", "Turntable", PORTRAIT) { TurntableSkin(it) }
-val GlassSkinSpec = PlayerSkin("glass", "Glass", PORTRAIT) { GlassSkin(it) }
-val EditorialSkinSpec = PlayerSkin("editorial", "Editorial", PORTRAIT) { EditorialSkin(it) }
 
 // Landscape tape, two separate facts: registered PORTRAIT because the DEVICE never turns, and
 // contentRotation = 90f because the skin draws its own content sideways. Overlays above the skin
@@ -21,7 +19,7 @@ val CassetteSkinSpec = PlayerSkin("cassette", "Cassette", PORTRAIT, contentRotat
 
 /** Source of truth for selectable skins. Order is the order shown in the picker. */
 val BuiltInSkins: List<PlayerSkin> =
-    listOf(CardSkinSpec, TurntableSkinSpec, GlassSkinSpec, EditorialSkinSpec, CassetteSkinSpec)
+    listOf(CardSkinSpec, TurntableSkinSpec, CassetteSkinSpec)
 
 val DefaultSkin: PlayerSkin = CardSkinSpec
 
