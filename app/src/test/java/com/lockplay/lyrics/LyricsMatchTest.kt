@@ -139,21 +139,4 @@ class LyricsMatchTest {
         assertFalse(shouldShowCoachMark(lyricsEnabled = true, coachMarkSeen = true, lyricsVisible = true))
         assertFalse(shouldShowCoachMark(lyricsEnabled = false, coachMarkSeen = true, lyricsVisible = true))
     }
-
-    @Test
-    fun `horizontal consume for clearly diagonal drags picks the dominant axis`() {
-        assertTrue(shouldConsumeHorizontal(50f, 5f))
-        assertFalse(shouldConsumeHorizontal(5f, 50f))
-    }
-
-    @Test
-    fun `exact tie resolves to vertical because unlock must never lose`() {
-        assertFalse(shouldConsumeHorizontal(20f, 20f))
-    }
-
-    @Test
-    fun `axis decision uses magnitude of negative deltas not sign`() {
-        assertTrue(shouldConsumeHorizontal(-50f, 5f))
-        assertFalse(shouldConsumeHorizontal(-5f, -50f))
-    }
 }

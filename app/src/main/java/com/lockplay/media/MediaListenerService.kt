@@ -7,11 +7,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.util.Log
 import com.lockplay.model.NowPlaying
@@ -35,6 +35,8 @@ class MediaListenerService : NotificationListenerService() {
     /** The controller we are currently mirroring, plus its attached callback (for clean detach). */
     private var controller: MediaController? = null
     private var controllerCallback: MediaController.Callback? = null
+
+    private val trackTitle = TrackTitle()
 
     private val sessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -93,7 +95,7 @@ class MediaListenerService : NotificationListenerService() {
         val candidates = controllers.filter { it.playbackState != null }
         val next = candidates.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING
-        } ?: candidates.firstOrNull()
+        } ?: candidates.firstOrNull { isSessionActive(it.playbackState?.state) } ?: controllers.firstOrNull()
 
         if (next == null) {
             detachController()
@@ -102,7 +104,7 @@ class MediaListenerService : NotificationListenerService() {
         }
 
         // Same controller, just publish a fresh snapshot (state may have changed).
-        if (next == controller) {
+        if (next.sessionToken == controller?.sessionToken) {
             publish(next)
             return
         }
@@ -111,11 +113,15 @@ class MediaListenerService : NotificationListenerService() {
         controller = next
         controllerCallback = object : MediaController.Callback() {
             override fun onMetadataChanged(metadata: MediaMetadata?) = publish(next)
-            override fun onPlaybackStateChanged(state: PlaybackState?) = publish(next)
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                if (controller?.sessionToken != next.sessionToken) return
+                if (isSessionActive(state?.state)) publish(next) else onSessionsChanged(activeSessions())
+            }
+
+            override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = publish(next)
             override fun onSessionDestroyed() = onSessionsChanged(activeSessions())
         }.also { next.registerCallback(it, mainHandler) }
 
-        MediaRepository.setController(next)
         publish(next)
     }
 
@@ -123,13 +129,35 @@ class MediaListenerService : NotificationListenerService() {
         controllerCallback?.let { cb -> controller?.unregisterCallback(cb) }
         controllerCallback = null
         controller = null
+        trackTitle.clear()
     }
 
     /** Build a [NowPlaying] from the controller's current metadata + playback state and publish it. */
     private fun publish(controller: MediaController) {
+        if (controller.sessionToken != this.controller?.sessionToken) return
         val metadata = controller.metadata
         val state = controller.playbackState
 
+        // Keep observing a stopped session so playback can restart without a new session token.
+        if (!isSessionActive(state?.state)) {
+            trackTitle.clear()
+            MediaRepository.clear()
+            return
+        }
+        MediaRepository.setController(controller)
+        val mediaId = metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)?.takeIf { it.isNotBlank() }
+        val queueId = state?.activeQueueItemId?.takeUnless { it == MediaSession.QueueItem.UNKNOWN_ID.toLong() }
+        val queueItem = queueId?.let { id -> controller.queue?.firstOrNull { it.queueId == id } }
+        val queueTitle = queueItem?.description?.takeIf {
+            mediaId == null || it.mediaId == null || it.mediaId == mediaId
+        }?.title?.toString()
+        val title = trackTitle.resolve(
+            mediaId,
+            queueId,
+            queueTitle,
+            metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+                .ifBlank { metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty() },
+        )
         val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?.takeIf { it.isNotEmpty() }
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
@@ -140,14 +168,14 @@ class MediaListenerService : NotificationListenerService() {
         MediaRepository.update(
             NowPlaying(
                 isActive = true,
-                title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(),
+                title = title,
                 artist = artist,
                 album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty(),
                 albumArt = albumArt,
                 isPlaying = state?.state == PlaybackState.STATE_PLAYING,
                 positionMs = state?.position ?: 0L,
                 durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
-                positionUpdateTime = SystemClock.elapsedRealtime(),
+                positionUpdateTime = state?.lastPositionUpdateTime ?: 0L,
                 playbackSpeed = state?.playbackSpeed ?: 1f,
             ),
         )

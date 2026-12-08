@@ -3,14 +3,10 @@ package com.lockplay.lyrics
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -34,110 +30,50 @@ private const val LrclibSearchBase = "https://lrclib.net/api/search"
 // if users report re-fetching tracks they just flipped away from.
 private const val CacheCapacity = 20
 
-/**
- * Process-wide singleton holding the [Lyrics] for the current track, fetched from LRCLIB.
- *
- * The lockscreen lyrics overlay calls [request] on track change and reads [lyrics]; [clear] is
- * called on track change and overlay close. Collaborates with [shouldFetch] (the privacy gate,
- * X3's opt-in carve-out), [lrclibGetUrl] and [isAcceptableMatch] (request + acceptance),
- * [statusForHttpCode] (failure classification) and [parseLrc] (LRC decoding). A plain object
- * mirrors `MediaRepository` — one lyrics state per process, no DI (A9).
- *
- * Every failure degrades to a [Lyrics] with [LyricsStatus.NotFound] or [LyricsStatus.Offline]
- * (A3). Nothing here is persisted and nothing about the track is ever logged (X3, X4).
- */
+/** RAM-only lookup cache. Each open sheet owns its cancellable request and displayed result. */
 object LyricsRepository {
-    private val _lyrics = MutableStateFlow(Lyrics.EMPTY)
-    val lyrics: StateFlow<Lyrics> = _lyrics.asStateFlow()
+    private val cache = LinkedHashMap<LyricsLookup, Lyrics>()
+    private var cacheGeneration = 0L
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    /** RAM only, never disk (X4). Guarded by [cacheLock]; read from the UI thread and written from IO. */
-    private val cacheLock = Any()
-    private val cache = LinkedHashMap<String, Lyrics>()
-
-    /** Key of the request in flight or already showing; "" when nothing is requested (A7). */
-    @Volatile
-    private var currentKey: String = ""
-
-    private var job: Job? = null
-
-    fun request(
-        title: String,
-        artist: String,
-        album: String,
-        durationMs: Long,
-        enabled: Boolean,
-        context: Context? = null,
-        lyricsFolderUri: String = "",
-    ) {
-        // The privacy gate, first and unconditional: when the setting is off nothing is started,
-        // nothing is connected, and not a byte of track metadata leaves the device (X3).
-        if (!shouldFetch(enabled, title, artist)) {
-            clear()
-            return
+    internal suspend fun request(context: Context, lookup: LyricsLookup, enabled: Boolean): Lyrics {
+        val (title, artist, album, durationMs, folderUri) = lookup
+        if (!shouldFetch(enabled, title, artist)) return Lyrics.EMPTY
+        val generation = synchronized(cache) {
+            cache[lookup]?.let { return it }
+            cacheGeneration
         }
 
-        val key = cacheKey(title, artist)
-        if (key == currentKey) return
-
-        val cached = cached(key)
-        if (cached != null) {
-            currentKey = key
-            job?.cancel()
-            job = null
-            _lyrics.value = cached
-            return
+        val result = withContext(Dispatchers.IO) {
+            val local = LocalLyricsSource.lookup(
+                context.applicationContext,
+                title,
+                artist,
+                durationMs,
+                folderUri.takeIf { it.isNotBlank() }?.let(Uri::parse),
+            )
+            currentCoroutineContext().ensureActive()
+            if (local.status == LyricsStatus.Synced || local.status == LyricsStatus.Plain) {
+                local.copy(source = LyricsSource.Local)
+            } else {
+                fetch(title, artist, album, durationMs)
+            }
         }
 
-        currentKey = key
-        job?.cancel()
-        _lyrics.value = Lyrics(LyricsStatus.Loading, emptyList(), "")
-        job = scope.launch {
-            if (context != null) {
-                val folderUri = lyricsFolderUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
-                val local = LocalLyricsSource.lookup(context.applicationContext, title, artist, durationMs, folderUri)
-                if (currentKey != key) return@launch
-                if (isLocalResult(local.status)) {
-                    val tagged = local.copy(source = LyricsSource.Local)
-                    remember(key, tagged)
-                    _lyrics.value = tagged
-                    return@launch
+        if (result.status != LyricsStatus.Offline) {
+            synchronized(cache) {
+                if (cacheGeneration == generation) {
+                    cache[lookup] = result
+                    if (cache.size > CacheCapacity) cache.remove(cache.keys.first())
                 }
             }
-            val result = fetch(title, artist, album, durationMs)
-            // A response that arrived after the track changed must never overwrite the new track's
-            // state, even if cancellation lost the race.
-            if (currentKey != key) return@launch
-            if (result.status != LyricsStatus.Offline) remember(key, result)
-            _lyrics.value = result
         }
+        return result
     }
 
-    /** Local files win only on an actual match; anything else falls through to the network. */
-    private fun isLocalResult(status: LyricsStatus): Boolean =
-        status == LyricsStatus.Synced || status == LyricsStatus.Plain
-
-    /** Resets to [Lyrics.EMPTY] on track change or overlay close. Deliberately keeps the cache. */
-    fun clear() {
-        job?.cancel()
-        job = null
-        currentKey = ""
-        _lyrics.value = Lyrics.EMPTY
-    }
-
-    /** Empties the cache so a changed source (e.g. a newly picked local-lyrics folder) isn't masked by a stale entry. */
-    fun clearCache() = synchronized(cacheLock) { cache.clear() }
-
-    private fun cacheKey(title: String, artist: String): String =
-        normalizeForMatch(title) + "\u0000" + normalizeForMatch(artist)
-
-    private fun cached(key: String): Lyrics? = synchronized(cacheLock) { cache[key] }
-
-    private fun remember(key: String, value: Lyrics) = synchronized(cacheLock) {
-        cache[key] = value
-        while (cache.size > CacheCapacity) {
-            cache.remove(cache.keys.first())
+    fun clearCache() {
+        synchronized(cache) {
+            cacheGeneration++
+            cache.clear()
         }
     }
 

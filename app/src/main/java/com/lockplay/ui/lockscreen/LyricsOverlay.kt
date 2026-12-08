@@ -2,7 +2,7 @@ package com.lockplay.ui.lockscreen
 
 import android.os.SystemClock
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,17 +37,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.lockplay.design.AppTheme
 import com.lockplay.lyrics.LyricLine
 import com.lockplay.lyrics.Lyrics
+import com.lockplay.lyrics.LyricsController
+import com.lockplay.lyrics.LyricsLookup
+import com.lockplay.lyrics.LyricsRepository
 import com.lockplay.lyrics.LyricsStatus
 import com.lockplay.lyrics.activeLineIndex
 import com.lockplay.lyrics.lyricsPositionMs
+import com.lockplay.lyrics.lyricsRetryDelayMs
+import com.lockplay.lyrics.shouldFetch
 import com.lockplay.model.NowPlaying
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -84,16 +94,36 @@ private val MinTouchTarget = 48.dp
 @Composable
 fun LyricsOverlay(
     state: NowPlaying,
-    lyrics: Lyrics,
+    lyricsEnabled: Boolean,
     onSeek: (Long) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current.applicationContext
+    val controller = remember(context) { LyricsController(context) }
+    val folder by controller.lyricsFolderUri.collectAsStateWithLifecycle(initialValue = null)
+    val lookup = folder?.let { LyricsLookup(state.title, state.artist, state.album, state.durationMs, it) }
+    var lyrics by remember(lookup, lyricsEnabled) { mutableStateOf(Lyrics.EMPTY) }
+    var retry by remember(lookup) { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lookup, lyricsEnabled, retry, lifecycle) {
+        if (lookup == null || !shouldFetch(lyricsEnabled, lookup.title, lookup.artist)) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var attempt = 0
+            lyrics = Lyrics(LyricsStatus.Loading, emptyList(), "")
+            while (true) {
+                lyrics = LyricsRepository.request(context, lookup, lyricsEnabled)
+                if (lyrics.status != LyricsStatus.Offline) break
+                delay(lyricsRetryDelayMs(attempt++))
+            }
+        }
+    }
+
     // Held as a raw long, never read during composition of the overlay itself: only the
     // derivedStateOf below reads it, so a 32ms tick recomposes nothing unless the line changes.
     val positionState = remember { mutableLongStateOf(state.positionAt(SystemClock.elapsedRealtime())) }
 
-    LaunchedEffect(state.isPlaying, state.positionMs, state.positionUpdateTime) {
+    LaunchedEffect(state.isPlaying, state.positionMs, state.positionUpdateTime, state.playbackSpeed, state.durationMs) {
         positionState.longValue = state.positionAt(SystemClock.elapsedRealtime())
         // Paused: seed once and stop. No loop at all while nothing is moving.
         if (state.isPlaying) {
@@ -123,9 +153,8 @@ fun LyricsOverlay(
                     LyricsStatus.Plain -> PlainLyrics(lyrics.plainText)
                     LyricsStatus.Loading -> LoadingLyrics()
                     LyricsStatus.NotFound -> NotFoundLyrics()
-                    LyricsStatus.Offline -> OfflineLyrics()
-                    // Idle: the scrim alone, so the flip reads as a surface arriving before content does.
-                    LyricsStatus.Idle -> Unit
+                    LyricsStatus.Offline -> OfflineLyrics(onRetry = { retry++ })
+                    LyricsStatus.Idle -> LoadingLyrics(message = "Waiting for track details")
                 }
             }
         }
@@ -159,7 +188,7 @@ private fun LyricsTopBar(onClose: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(MinTouchTarget)
-                .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) },
+                .clickable(role = Role.Button, onClick = onClose),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -187,8 +216,7 @@ private fun SyncedLyrics(
 ) {
     val listState = rememberLazyListState()
     var autoScrollEnabled by remember { mutableStateOf(true) }
-    // Bumped on every new user drag so the resume timer restarts rather than firing mid-scroll.
-    var manualScrollMarker by remember { mutableIntStateOf(0) }
+    var dragging by remember { mutableStateOf(false) }
 
     val activeIndex by remember(lines, durationMs) {
         derivedStateOf { activeLineIndex(lines, lyricsPositionMs(positionMs(), durationMs)) }
@@ -198,15 +226,20 @@ private fun SyncedLyrics(
     // and keying off that would make the auto-scroll switch itself off on its first move.
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start) {
-                autoScrollEnabled = false
-                manualScrollMarker++
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    dragging = true
+                    autoScrollEnabled = false
+                }
+                is DragInteraction.Stop, is DragInteraction.Cancel -> dragging = false
+                else -> Unit
             }
         }
     }
 
-    LaunchedEffect(manualScrollMarker, autoScrollEnabled) {
-        if (!autoScrollEnabled) {
+    val scrolling = listState.isScrollInProgress
+    LaunchedEffect(dragging, scrolling, autoScrollEnabled) {
+        if (!autoScrollEnabled && !dragging && !scrolling) {
             delay(AutoScrollResumeMs)
             autoScrollEnabled = true
         }
@@ -262,10 +295,6 @@ private fun SyncedLyrics(
     }
 }
 
-/**
- * One lyric line. Uses [detectTapGestures] rather than `clickable` on purpose: a drag that happens
- * to end on a line must scroll, never seek.
- */
 @Composable
 private fun LyricRow(
     line: LyricLine,
@@ -276,9 +305,7 @@ private fun LyricRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = AppTheme.spacing.xxl)
-            .pointerInput(line.atMs) {
-                detectTapGestures(onTap = { onSeek(line.atMs) })
-            },
+            .clickable(role = Role.Button) { onSeek(line.atMs) },
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
@@ -326,7 +353,7 @@ private fun NowPlayingPill(
     Box(
         modifier = modifier
             .background(AppTheme.colors.fillGhost, AppTheme.shapes.pill)
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = AppTheme.spacing.md, vertical = AppTheme.spacing.sm),
     ) {
         Text(

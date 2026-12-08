@@ -45,6 +45,12 @@ class NowPlayingTest {
     }
 
     @Test
+    fun `missing session timestamp leaves the reported position unchanged`() {
+        val state = NowPlaying(isPlaying = true, positionMs = 7_500, positionUpdateTime = 0)
+        assertEquals(7_500, state.positionAt(1_000_000))
+    }
+
+    @Test
     fun `clamps to duration`() {
         val s = NowPlaying(
             isActive = true,

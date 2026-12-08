@@ -80,7 +80,7 @@ fun EditorialSkin(scope: SkinScope) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .offset(y = 150.dp * s)
-                .size(320.dp * s),
+                .size(320.dp * s).then(scope.artworkBounds),
         )
 
         Column(

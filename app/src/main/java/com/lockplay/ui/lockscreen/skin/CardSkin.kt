@@ -128,7 +128,7 @@ fun CardSkin(scope: SkinScope) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1f),
+                    .aspectRatio(1f).then(scope.artworkBounds),
             ) {
                 SkinAlbumArt(
                     scope = scope,

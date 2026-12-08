@@ -2,20 +2,21 @@ package com.lockplay.ui.lockscreen
 
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -32,49 +33,30 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lockplay.design.AppTheme
-import com.lockplay.lyrics.LyricsController
-import com.lockplay.lyrics.LyricsRepository
-import com.lockplay.lyrics.shouldConsumeHorizontal
 import com.lockplay.lyrics.shouldShowCoachMark
 import com.lockplay.lyrics.shouldShowHint
 import com.lockplay.model.NowPlaying
 import com.lockplay.ui.lockscreen.skin.PlayerSkin
 import com.lockplay.ui.lockscreen.skin.SkinScope
 import kotlinx.coroutines.delay
-import kotlin.math.abs
-import kotlin.math.hypot
-
-/** Upward drag distance (px) past which a release triggers unlock. */
-private const val UnlockThresholdPx = -180f
-
-/** Horizontal travel (px) past which a released drag flips between player and lyrics. */
-private const val FlipThresholdPx = 60f
-
-// ponytail: the flip band is a screen-fraction approximation of where every built-in skin puts its
-// artwork — replace with real bounds once SkinScope can report the art rect.
-private const val ArtBandTopFraction = 0.12f
-private const val ArtBandBottomFraction = 0.62f
 
 private const val CoachMarkAutoDismissMs = 6_000L
 
@@ -111,137 +93,58 @@ fun LockscreenScreen(
 ) {
     // --- Auto-ticking position (hoisted ticker; skins read it lazily so reads stay scoped) ---
     var displayedPosition by remember { mutableLongStateOf(seedPosition(state)) }
-    LaunchedEffect(state.isPlaying, state.positionMs, state.positionUpdateTime) {
+    LaunchedEffect(state.isPlaying, state.positionMs, state.positionUpdateTime, state.playbackSpeed, state.durationMs) {
         displayedPosition = seedPosition(state)
         if (state.isPlaying) {
-            val step = (1000f * state.playbackSpeed).toLong()
             while (true) {
                 delay(1000)
-                displayedPosition = (displayedPosition + step)
-                    .coerceAtMost(if (state.durationMs > 0) state.durationMs else Long.MAX_VALUE)
+                displayedPosition = seedPosition(state)
             }
         }
     }
 
-    // --- Swipe-to-unlock drag tracking ---
-    val dragOffsetState = remember { mutableFloatStateOf(0f) }
-    var dragOffset by dragOffsetState
-    val offsetY by animateFloatAsState(
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    val settledOffset by animateFloatAsState(
         targetValue = dragOffset,
-        animationSpec = tween(150),
+        animationSpec = if (dragging) snap() else tween(150),
         label = "unlockDrag",
     )
-    val dragModifier = Modifier.pointerInput(Unit) {
-        detectVerticalDragGestures(
-            onVerticalDrag = { _, dragAmount ->
-                dragOffset = (dragOffset + dragAmount).coerceAtMost(0f)
-            },
-            onDragEnd = { if (dragOffset <= UnlockThresholdPx) onUnlock() else dragOffset = 0f },
-            onDragCancel = { dragOffset = 0f },
-        )
-    }
 
     // --- Lyrics overlay state ---
     // rememberSaveable: a configuration change must not silently drop the user back to the player.
     var lyricsVisible by rememberSaveable { mutableStateOf(false) }
     var hintVisible by remember { mutableStateOf(false) }
 
-    val lyrics by LyricsRepository.lyrics.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    // ponytail: a local instance is fine — LyricsController's DataStore is keyed by Context, not
-    // by instance, so this reads the same persisted flag as any other instance.
-    val lyricsController = remember(context) { LyricsController(context.applicationContext) }
-    val lyricsFolderUri by lyricsController.lyricsFolderUri.collectAsStateWithLifecycle(initialValue = "")
-    LaunchedEffect(state.title, state.artist, lyricsVisible, lyricsEnabled, lyricsFolderUri) {
-        LyricsRepository.clear()
-        // Guarded here as well as inside the repository: the call site is where the decision to
-        // send track metadata off-device is actually taken.
-        if (lyricsVisible && lyricsEnabled) {
-            LyricsRepository.request(
-                state.title,
-                state.artist,
-                state.album,
-                state.durationMs,
-                lyricsEnabled,
-                context,
-                lyricsFolderUri,
-            )
+    var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var artworkBounds by remember(skin) { mutableStateOf(Rect.Zero) }
+    var dismissBounds by remember { mutableStateOf(Rect.Zero) }
+    val latestUnlock by rememberUpdatedState(onUnlock)
+    val latestFlip by rememberUpdatedState {
+        if (lyricsEnabled) {
+            lyricsVisible = !lyricsVisible
+        } else if (shouldShowHint(lyricsEnabled, lyricsHintSeen)) {
+            hintVisible = true
+            onLyricsHintSeen()
         }
     }
-
-    // The lyric list owns vertical drag, so the root [detectVerticalDragGestures] never sees a swipe
-    // that starts over the overlay — a raw pointerInput is not a nested-scroll participant, so the
-    // list's leftover delta has nowhere to go. This connection is the only path by which unlock stays
-    // reachable while lyrics are showing: it feeds overscroll straight into the same drag state.
-    val unlockNestedScroll = remember(onUnlock) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                // Upward (negative) leftover only; dragging down past the top must not undo an unlock drag.
-                if (available.y >= 0f) return Offset.Zero
-                val before = dragOffsetState.floatValue
-                dragOffsetState.floatValue = (before + available.y).coerceAtMost(0f)
-                return Offset(0f, dragOffsetState.floatValue - before)
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (dragOffsetState.floatValue <= UnlockThresholdPx) {
-                    onUnlock()
-                } else {
-                    dragOffsetState.floatValue = 0f
-                }
-                return Velocity.Zero
-            }
-        }
-    }
-
-    // A drag can be abandoned by the overlay disappearing (flip back, feature toggled off) rather
-    // than by a release, and then no fling ever settles it — reset so the surface can't stay offset.
-    LaunchedEffect(lyricsVisible, lyricsEnabled) {
-        if (!lyricsVisible || !lyricsEnabled) dragOffsetState.floatValue = 0f
-    }
-
-    // The flip gesture rides the root Box next to the unlock detector rather than living in a
-    // transparent layer above the skin: a node that handles pointer input is hit-tested first, so a
-    // band across the middle of the screen starves skin controls under it (GlassSkin's tap-to-seek
-    // scrubber sits inside it). The root already hosts vertical drag without stealing those taps.
-    val flipModifier = Modifier.pointerInput(lyricsEnabled, lyricsHintSeen) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val height = size.height.toFloat()
-            val y = down.position.y
-            if (height <= 0f || y < height * ArtBandTopFraction || y > height * ArtBandBottomFraction) {
-                return@awaitEachGesture
-            }
-            var totalX = 0f
-            var totalY = 0f
-            var decided = false
-            var horizontal = false
-            while (true) {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull() ?: break
-                if (!change.pressed) break
-                val delta = change.positionChange()
-                totalX += delta.x
-                totalY += delta.y
-                // One decision per gesture, taken only once the pointer has moved past slop: a first
-                // frame that happens to be 1px sideways must never steal a swipe-to-unlock.
-                if (!decided && hypot(totalX, totalY) > viewConfiguration.touchSlop) {
-                    decided = true
-                    horizontal = shouldConsumeHorizontal(totalX, totalY)
-                }
-                if (decided && !horizontal) return@awaitEachGesture
-                if (decided && horizontal) change.consume()
-            }
-            if (horizontal && abs(totalX) > FlipThresholdPx) {
-                if (lyricsEnabled) {
-                    lyricsVisible = !lyricsVisible
-                } else if (shouldShowHint(lyricsEnabled, lyricsHintSeen)) {
-                    hintVisible = true
-                    onLyricsHintSeen()
-                }
-            }
-        }
-    }
+    val swipeInput = Modifier.lockscreenSwipes(
+        skinId = skin.id,
+        overlayOpen = lyricsEnabled && lyricsVisible,
+        flipEnabled = lyricsEnabled || !lyricsHintSeen,
+        onArtwork = { point -> rootCoordinates?.localToWindow(point)?.let(artworkBounds::contains) == true },
+        inDismissArea = { point -> rootCoordinates?.localToWindow(point)?.let(dismissBounds::contains) == true },
+        onDrag = {
+            dragging = true
+            dragOffset = it
+        },
+        onRelease = {
+            dragging = false
+            dragOffset = 0f
+        },
+        onDismiss = { latestUnlock() },
+        onFlip = { latestFlip() },
+    )
 
     // Local mirror so a dismissal takes effect this frame; the DataStore flow catches up after.
     var coachMarkDismissed by remember { mutableStateOf(false) }
@@ -265,6 +168,7 @@ fun LockscreenScreen(
     }
 
     val scope = SkinScope(
+        artworkBounds = Modifier.onGloballyPositioned { artworkBounds = it.boundsInWindow() },
         state = state,
         position = { displayedPosition },
         onSeek = onSeek,
@@ -291,10 +195,9 @@ fun LockscreenScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(dragModifier)
-            // Nothing to flip to and nothing left to teach: install no touch handling at all.
-            .then(if (lyricsEnabled || !lyricsHintSeen) flipModifier else Modifier)
-            .graphicsLayer { translationY = offsetY },
+            .onGloballyPositioned { rootCoordinates = it }
+            .then(swipeInput)
+            .graphicsLayer { translationY = if (dragging) dragOffset else settledOffset },
     ) {
         skin.content(scope)
 
@@ -305,12 +208,12 @@ fun LockscreenScreen(
             // the rotated sheet lands as a sideways letterbox instead of filling the screen.
             val quarterTurned = skin.contentRotation % 180f != 0f
             BoxWithConstraints(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = MinTouchTarget),
                 contentAlignment = Alignment.Center,
             ) {
                 LyricsOverlay(
                     state = state,
-                    lyrics = lyrics,
+                    lyricsEnabled = lyricsEnabled,
                     onSeek = onSeek,
                     onClose = { lyricsVisible = false },
                     modifier = Modifier
@@ -321,9 +224,21 @@ fun LockscreenScreen(
                                 Modifier.fillMaxSize()
                             },
                         )
-                        .nestedScroll(unlockNestedScroll)
                         .graphicsLayer { rotationZ = skin.contentRotation },
                 )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(MinTouchTarget)
+                    .onGloballyPositioned { dismissBounds = it.boundsInWindow() }
+                    .background(AppTheme.colors.surfaceVariant)
+                    .clickable(role = Role.Button, onClick = onUnlock),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Swipe up or tap to dismiss", style = AppTheme.typography.label, color = AppTheme.colors.textPrimary)
             }
         }
 
@@ -357,7 +272,7 @@ private fun LyricsPill(
                     Modifier.border(1.dp, AppTheme.colors.borderSubtle, AppTheme.shapes.pill)
                 },
             )
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = AppTheme.spacing.md, vertical = AppTheme.spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
@@ -384,7 +299,7 @@ private fun LyricsCoachMark(onDismiss: () -> Unit) {
             .padding(horizontal = AppTheme.spacing.screenPadding, vertical = AppTheme.spacing.sm)
             .widthIn(max = CoachMarkMaxWidth)
             .background(AppTheme.colors.surfaceVariant, AppTheme.shapes.medium)
-            .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) }
+            .clickable(role = Role.Button, onClick = onDismiss)
             .padding(AppTheme.spacing.md),
     ) {
         Text(
@@ -405,7 +320,7 @@ private fun LyricsHintCard(
     Box(
         modifier = modifier
             .background(AppTheme.colors.surfaceVariant, AppTheme.shapes.medium)
-            .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) }
+            .clickable(role = Role.Button, onClick = onDismiss)
             .padding(AppTheme.spacing.md),
     ) {
         Text(
