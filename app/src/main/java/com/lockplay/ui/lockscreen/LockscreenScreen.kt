@@ -54,6 +54,8 @@ import com.lockplay.design.AppTheme
 import com.lockplay.lyrics.shouldShowCoachMark
 import com.lockplay.lyrics.shouldShowHint
 import com.lockplay.model.NowPlaying
+import com.lockplay.ui.lockscreen.skin.CardSkin
+import com.lockplay.ui.lockscreen.skin.CardSkinSpec
 import com.lockplay.ui.lockscreen.skin.PlayerSkin
 import com.lockplay.ui.lockscreen.skin.SkinScope
 import kotlinx.coroutines.delay
@@ -199,9 +201,24 @@ fun LockscreenScreen(
             .then(swipeInput)
             .graphicsLayer { translationY = if (dragging) dragOffset else settledOffset },
     ) {
-        skin.content(scope)
+        val card = skin == CardSkinSpec
+        if (card) {
+            CardSkin(
+                scope = scope,
+                onToggleLyrics = if (lyricsEnabled) ({ lyricsVisible = !lyricsVisible }) else null,
+                lyricsContent = if (lyricsEnabled && lyricsVisible) {
+                    { ink -> LyricsOverlay(state, lyricsEnabled, onSeek, { lyricsVisible = false }, inlineInk = ink) }
+                } else {
+                    null
+                },
+                dismissModifier = Modifier.onGloballyPositioned { dismissBounds = it.boundsInWindow() },
+                onDismiss = onUnlock,
+            )
+        } else {
+            skin.content(scope)
+        }
 
-        if (lyricsVisible && lyricsEnabled) {
+        if (!card && lyricsVisible && lyricsEnabled) {
             // The sheet turns with the skin: skins that draw their own content rotated (Cassette)
             // get lyrics rotated the same way, never upright over sideways content. Sized like
             // CassetteSkin does it — a quarter turn needs swapped dimensions via requiredSize, or

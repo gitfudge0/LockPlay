@@ -25,8 +25,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lockplay.lyrics.LyricLine
 import com.lockplay.ui.gallery.SampleTracks
+import com.lockplay.ui.lockscreen.SyncedLyrics
 import com.lockplay.ui.lockscreen.skin.BuiltInSkins
+import com.lockplay.ui.lockscreen.skin.CardSkin
+import com.lockplay.ui.lockscreen.skin.CardSkinSpec
 import com.lockplay.ui.lockscreen.skin.SkinScope
 import kotlinx.coroutines.delay
 
@@ -64,7 +68,40 @@ fun SkinLabScreen(onClose: () -> Unit = {}) {
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        skin.content(scope)
+        if (skin == CardSkinSpec) {
+            var showLyrics by rememberSaveable { mutableStateOf(false) }
+            val lines = remember(base) {
+                val verse = listOf(
+                    "The room falls quiet",
+                    "A needle meets the groove",
+                    "One more revolution",
+                    "The windows catch the light",
+                    "Morning fills the room",
+                    "The record turns again",
+                )
+                List((base.durationMs / 4000).toInt() + 1) { i -> LyricLine(i * 4000L, verse[i % verse.size]) }
+            }
+            CardSkin(
+                scope,
+                onToggleLyrics = { showLyrics = !showLyrics },
+                lyricsContent = if (showLyrics) {
+                    { ink ->
+                        SyncedLyrics(
+                            inline = true,
+                            ink = ink,
+                            lines = lines,
+                            durationMs = base.durationMs,
+                            positionMs = { position },
+                            onSeek = scope.onSeek,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+        } else {
+            skin.content(scope)
+        }
 
         // Skin switcher pill, floating on top so its taps win over the skin's transport.
         Box(

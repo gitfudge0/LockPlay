@@ -1,6 +1,7 @@
 package com.lockplay.ui.lockscreen
 
 import android.os.SystemClock
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -48,6 +50,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.lockplay.design.AppTheme
+import com.lockplay.design.LocalColorTokens
 import com.lockplay.lyrics.LyricLine
 import com.lockplay.lyrics.Lyrics
 import com.lockplay.lyrics.LyricsController
@@ -98,6 +101,7 @@ fun LyricsOverlay(
     onSeek: (Long) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    inlineInk: Color? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val controller = remember(context) { LyricsController(context) }
@@ -134,36 +138,53 @@ fun LyricsOverlay(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(lyricsScrimBrush()),
+    val colors = AppTheme.colors
+    CompositionLocalProvider(
+        LocalColorTokens provides if (inlineInk == null) {
+            colors
+        } else {
+            colors.copy(
+                textPrimary = inlineInk,
+                textSecondary = inlineInk.copy(alpha = .78f),
+                textTertiary = inlineInk.copy(alpha = .65f),
+            )
+        },
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            LyricsTopBar(onClose = onClose)
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                when (lyrics.status) {
-                    LyricsStatus.Synced -> SyncedLyrics(
-                        lines = lyrics.lines,
-                        durationMs = state.durationMs,
-                        positionMs = { positionState.longValue },
-                        onSeek = onSeek,
-                    )
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .then(if (inlineInk == null) Modifier.background(lyricsScrimBrush()) else Modifier),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (inlineInk == null) LyricsTopBar(onClose = onClose)
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    when (lyrics.status) {
+                        LyricsStatus.Synced -> SyncedLyrics(
+                            inline = inlineInk != null,
+                            lines = lyrics.lines,
+                            durationMs = state.durationMs,
+                            positionMs = { positionState.longValue },
+                            onSeek = onSeek,
+                        )
 
-                    LyricsStatus.Plain -> PlainLyrics(lyrics.plainText)
-                    LyricsStatus.Loading -> LoadingLyrics()
-                    LyricsStatus.NotFound -> NotFoundLyrics()
-                    LyricsStatus.Offline -> OfflineLyrics(onRetry = { retry++ })
-                    LyricsStatus.Idle -> LoadingLyrics(message = "Waiting for track details")
+                        LyricsStatus.Plain -> PlainLyrics(lyrics.plainText)
+                        LyricsStatus.Loading -> LoadingLyrics()
+                        LyricsStatus.NotFound -> NotFoundLyrics()
+                        LyricsStatus.Offline -> OfflineLyrics(onRetry = { retry++ })
+                        LyricsStatus.Idle -> LoadingLyrics(message = "Waiting for track details")
+                    }
                 }
+                if (inlineInk != null) LyricsAttribution(lyrics.source)
+            }
+            if (inlineInk == null) {
+                LyricsAttribution(
+                    source = lyrics.source,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(AppTheme.spacing.md),
+                )
             }
         }
-        LyricsAttribution(
-            source = lyrics.source,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(AppTheme.spacing.md),
-        )
     }
 }
 
@@ -208,7 +229,9 @@ private fun LyricsTopBar(onClose: () -> Unit) {
  * scope — only [activeIndex] can invalidate it.
  */
 @Composable
-private fun SyncedLyrics(
+internal fun SyncedLyrics(
+    inline: Boolean = false,
+    ink: Color = AppTheme.colors.textPrimary,
     lines: List<LyricLine>,
     durationMs: Long,
     positionMs: () -> Long,
@@ -246,7 +269,7 @@ private fun SyncedLyrics(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val lyricAreaHeight: Dp = maxHeight * (1f - TransportSafeFraction)
+        val lyricAreaHeight: Dp = if (inline) maxHeight else maxHeight * (1f - TransportSafeFraction)
         val anchorOffsetPx = with(LocalDensity.current) { (lyricAreaHeight * AnchorBandFraction).roundToPx() }
 
         // "unlock still works": with nothing to scroll, the LazyColumn must not swallow vertical
@@ -266,8 +289,8 @@ private fun SyncedLyrics(
                     userScrollEnabled = hasScrollRange,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = AppTheme.spacing.screenPadding,
-                        end = AppTheme.spacing.screenPadding,
+                        start = if (inline) 0.dp else AppTheme.spacing.screenPadding,
+                        end = if (inline) 0.dp else AppTheme.spacing.screenPadding,
                         top = lyricAreaHeight * AnchorBandFraction,
                         bottom = lyricAreaHeight * AnchorBandFraction,
                     ),
@@ -275,6 +298,8 @@ private fun SyncedLyrics(
                 ) {
                     itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
                         LyricRow(
+                            inline = inline,
+                            ink = ink,
                             line = line,
                             distance = if (activeIndex < 0) Int.MAX_VALUE else abs(index - activeIndex),
                             onSeek = onSeek,
@@ -297,6 +322,8 @@ private fun SyncedLyrics(
 
 @Composable
 private fun LyricRow(
+    inline: Boolean,
+    ink: Color,
     line: LyricLine,
     distance: Int,
     onSeek: (Long) -> Unit,
@@ -308,13 +335,14 @@ private fun LyricRow(
             .clickable(role = Role.Button) { onSeek(line.atMs) },
         contentAlignment = Alignment.CenterStart,
     ) {
+        val opacity = if (inline) animateFloatAsState(lineAlpha(distance), label = "Lyric emphasis").value else lineAlpha(distance)
         Text(
             text = line.text,
             style = AppTheme.typography.display,
-            color = AppTheme.colors.textPrimary,
+            color = ink,
             // graphicsLayer, not a new TextStyle: alpha here is a draw-time property, so a changed
             // active line does not re-layout or re-measure the text.
-            modifier = Modifier.graphicsLayer { alpha = lineAlpha(distance) },
+            modifier = Modifier.graphicsLayer { alpha = opacity },
         )
     }
 }
