@@ -36,6 +36,14 @@ fun formatTime(ms: Long): String {
     return "%d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
 }
 
+/** Dispatch a seek only for a known duration and a measurable progress bar. */
+internal fun seekFromTap(x: Float, width: Int, duration: Long, seek: (Long) -> Unit) {
+    if (duration > 0 && width > 0 && x.isFinite()) {
+        val fraction = (x.toDouble() / width).coerceIn(0.0, 1.0)
+        seek((fraction * duration).toLong().coerceAtMost(duration))
+    }
+}
+
 /** Volume level as 0f..1f from a stream's current/max, guarding max<=0. */
 fun volumeFraction(current: Int, max: Int): Float =
     if (max <= 0) 0f else (current.toFloat() / max).coerceIn(0f, 1f)

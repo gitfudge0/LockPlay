@@ -243,9 +243,9 @@ private fun CardBarMeter(scope: SkinScope, ink: Color) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .pointerInput(duration) {
+                .pointerInput(duration, scope.onSeek) {
                     detectTapGestures { offset ->
-                        if (duration > 0) scope.onSeek((offset.x / size.width * duration).toLong())
+                        seekFromTap(offset.x, size.width, duration, scope.onSeek)
                     }
                 },
             horizontalArrangement = Arrangement.spacedBy(2.dp),

@@ -255,9 +255,9 @@ private fun EditorialScrubber(scope: SkinScope, accent: Color, track: Color, sca
         modifier = modifier
             .fillMaxWidth()
             .height(2.dp * scale)
-            .pointerInput(duration) {
+            .pointerInput(duration, scope.onSeek) {
                 detectTapGestures { offset ->
-                    if (duration > 0) scope.onSeek((offset.x / size.width * duration).toLong())
+                    seekFromTap(offset.x, size.width, duration, scope.onSeek)
                 }
             },
         contentAlignment = Alignment.CenterStart,

@@ -1,9 +1,28 @@
 package com.lockplay.ui.lockscreen.skin
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class SkinPrimitivesTest {
+
+    @Test
+    fun `taps only seek within a known track`() {
+        val random = Random(61719)
+        repeat(4096) {
+            val duration = random.nextLong()
+            val width = random.nextInt(-1, 1000)
+            val x = Float.fromBits(random.nextInt())
+            val requests = mutableListOf<Long>()
+            seekFromTap(x, width, duration) { requests.add(it) }
+            if (duration > 0 && width > 0 && x.isFinite()) {
+                assertTrue(requests.single() in 0..duration)
+            } else {
+                assertTrue(requests.isEmpty())
+            }
+        }
+    }
 
     // ── volumeFraction ────────────────────────────────────────────────────────
 

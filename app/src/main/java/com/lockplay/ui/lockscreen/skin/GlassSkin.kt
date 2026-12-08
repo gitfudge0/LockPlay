@@ -196,10 +196,10 @@ private fun GlassScrubber(scope: SkinScope, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .height(3.dp)
-            .pointerInput(duration) {
+            .pointerInput(duration, scope.onSeek) {
                 detectTapGestures { offset ->
                     // Seek only when duration is known (live streams report 0).
-                    if (duration > 0) scope.onSeek((offset.x / size.width * duration).toLong())
+                    seekFromTap(offset.x, size.width, duration, scope.onSeek)
                 }
             },
         contentAlignment = Alignment.CenterStart,
