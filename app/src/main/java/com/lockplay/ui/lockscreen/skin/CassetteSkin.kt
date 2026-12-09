@@ -28,8 +28,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -81,16 +87,19 @@ private fun CassetteBody(scope: SkinScope) {
             val shell = ImageBitmap.imageResource(R.drawable.cassette_shell)
             Image(shell, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             val progress = if (scope.durationMs > 0) scope.progressFraction() else 0f
-            TapeWindow(shell, progress)
+            val leftRadius = tapeRadius(1f - progress)
+            val rightRadius = tapeRadius(progress)
+            val leftAngle = rememberSpinAngle(scope.isPlaying, (leftRadius * 10).roundToInt())
+            val rightAngle = rememberSpinAngle(scope.isPlaying, (rightRadius * 10).roundToInt())
+            TapeWindow(shell, leftRadius, rightRadius, leftAngle, rightAngle)
 
             Box(Modifier.offset(width * 0.16f, height * 0.28f).size(width * 0.69f, height * 0.30f).then(scope.artworkBounds))
-            val spin = rememberSpinAngle(scope.isPlaying, 3500)
-            for (center in listOf(0.281f, 0.716f)) {
+            for ((center, angle) in listOf(0.281f to leftAngle, 0.716f to rightAngle)) {
                 Image(
                     painterResource(R.drawable.cassette_hub),
                     null,
                     Modifier.offset(x = width * center - height * 0.09f, y = height * 0.331f)
-                        .size(height * 0.18f).graphicsLayer { rotationZ = spin() }.clip(CircleShape),
+                        .size(height * 0.18f).graphicsLayer { rotationZ = -angle() }.clip(CircleShape),
                 )
             }
             // The upper red stripe also indicates elapsed playback.
@@ -154,35 +163,43 @@ private fun CassetteBody(scope: SkinScope) {
     }
 }
 
-/** Resize the photographed tape packs inside the window, keeping the molded frame fixed. */
+/** The opaque shell hides the packs except where their circular edges cross the glass. */
 @Composable
-private fun TapeWindow(shell: ImageBitmap, progress: Float) {
+private fun TapeWindow(
+    shell: ImageBitmap,
+    leftRadius: Float,
+    rightRadius: Float,
+    leftAngle: () -> Float,
+    rightAngle: () -> Float,
+) {
     Canvas(Modifier.fillMaxSize()) {
-        // Pixel bounds of the glass interior in the 1672 x 941 shell artwork.
-        val left = 632
-        val right = 1040
-        val gap = 812
-        val top = 308
-        val bottom = 489
-        val scaleX = size.width / shell.width
-        val scaleY = size.height / shell.height
-        val seam = ((right - 20 - (right - left - 40) * progress) * scaleX).roundToInt()
-        val y = (top * scaleY).roundToInt()
-        val height = (bottom * scaleY).roundToInt() - y
-        fun drawPack(start: Int, end: Int, x: Int, width: Int) {
-            if (width > 0 && height > 0) {
-                drawImage(
-                    shell,
-                    srcOffset = IntOffset(start, top),
-                    srcSize = IntSize(end - start, bottom - top),
-                    dstOffset = IntOffset(x, y),
-                    dstSize = IntSize(width, height),
-                )
+        scale(size.width / 1672f, size.height / 941f, Offset.Zero) {
+            clipRect(632f, 308f, 1040f, 489f) {
+                // Sample the exposed backing from the original window, including its top shadow.
+                drawImage(shell, IntOffset(792, 308), IntSize(36, 181), IntOffset(632, 308), IntSize(408, 181))
+                fun pack(center: Offset, radius: Float, angle: Float) {
+                    rotate(-angle, center) {
+                        drawCircle(
+                            Brush.sweepGradient(
+                                listOf(Color(0xFF39271E), Color(0xFF241B18), Color(0xFF483328), Color(0xFF39271E)),
+                                center,
+                            ),
+                            radius,
+                            center,
+                        )
+                        var layer = 136f
+                        while (layer < radius - 1f) {
+                            drawCircle(Color(0x4040342B), layer, center, style = Stroke(1.5f))
+                            layer += 4f
+                        }
+                    }
+                    drawCircle(Color(0xAA211814), radius, center, style = Stroke(2f))
+                }
+                pack(Offset(1672f * 0.281f, 941f * 0.421f), leftRadius, leftAngle())
+                pack(Offset(1672f * 0.716f, 941f * 0.421f), rightRadius, rightAngle())
+                drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.58f), Color.Transparent), 308f, 355f))
             }
         }
-        val x = (left * scaleX).roundToInt()
-        drawPack(left, gap, x, seam - x)
-        drawPack(gap, right, seam, (right * scaleX).roundToInt() - seam)
     }
 }
 
