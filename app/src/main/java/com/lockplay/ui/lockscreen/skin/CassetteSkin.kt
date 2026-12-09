@@ -1,5 +1,6 @@
 package com.lockplay.ui.lockscreen.skin
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,18 +29,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lockplay.R
+import kotlin.math.roundToInt
 
 private val LabelTypeface = FontFamily(Font(R.font.liberation_sans))
 private val LabelInk = Color(0xFF29251E)
@@ -72,7 +78,10 @@ private fun CassetteBody(scope: SkinScope) {
             val width = maxWidth
             val height = maxHeight
             val scale = height.value / 400f
-            Image(painterResource(R.drawable.cassette_shell), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            val shell = ImageBitmap.imageResource(R.drawable.cassette_shell)
+            Image(shell, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            val progress = if (scope.durationMs > 0) scope.progressFraction() else 0f
+            TapeWindow(shell, progress)
 
             Box(Modifier.offset(width * 0.16f, height * 0.28f).size(width * 0.69f, height * 0.30f).then(scope.artworkBounds))
             val spin = rememberSpinAngle(scope.isPlaying, 3500)
@@ -87,7 +96,7 @@ private fun CassetteBody(scope: SkinScope) {
             // The upper red stripe also indicates elapsed playback.
             Box(
                 Modifier.offset(x = width * 0.033f, y = height * 0.06f)
-                    .width(width * 0.936f * scope.progressFraction()).height(height * 0.022f)
+                    .width(width * 0.936f * progress).height(height * 0.022f)
                     .background(Color.White.copy(alpha = 0.32f)),
             )
             Text(
@@ -142,6 +151,38 @@ private fun CassetteBody(scope: SkinScope) {
             }
             Box(Modifier.offset(x = width * 0.04f, y = height * 0.71f)) { scope.lyricsPill?.invoke() }
         }
+    }
+}
+
+/** Resize the photographed tape packs inside the window, keeping the molded frame fixed. */
+@Composable
+private fun TapeWindow(shell: ImageBitmap, progress: Float) {
+    Canvas(Modifier.fillMaxSize()) {
+        // Pixel bounds of the glass interior in the 1672 x 941 shell artwork.
+        val left = 632
+        val right = 1040
+        val gap = 812
+        val top = 308
+        val bottom = 489
+        val scaleX = size.width / shell.width
+        val scaleY = size.height / shell.height
+        val seam = ((right - 20 - (right - left - 40) * progress) * scaleX).roundToInt()
+        val y = (top * scaleY).roundToInt()
+        val height = (bottom * scaleY).roundToInt() - y
+        fun drawPack(start: Int, end: Int, x: Int, width: Int) {
+            if (width > 0 && height > 0) {
+                drawImage(
+                    shell,
+                    srcOffset = IntOffset(start, top),
+                    srcSize = IntSize(end - start, bottom - top),
+                    dstOffset = IntOffset(x, y),
+                    dstSize = IntSize(width, height),
+                )
+            }
+        }
+        val x = (left * scaleX).roundToInt()
+        drawPack(left, gap, x, seam - x)
+        drawPack(gap, right, seam, (right * scaleX).roundToInt() - seam)
     }
 }
 
